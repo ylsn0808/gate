@@ -1204,11 +1204,7 @@ def build_nodes_text(data: dict[str, Any], edge_hosts: list[str], cfg: Config) -
             if cfg.max_residential_per_country == 0
             else residential[: cfg.max_residential_per_country]
         )
-        other_picked = (
-            others
-            if cfg.max_datacenter_per_country == 0
-            else others[: cfg.max_datacenter_per_country]
-        )
+        other_picked = others[: cfg.max_datacenter_per_country]
         chosen = res_picked + other_picked
         counters = {"residential": 0, "datacenter": 0, "unknown": 0}
         for node in chosen:
