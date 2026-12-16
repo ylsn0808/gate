@@ -381,6 +381,8 @@ class Config:
     edge_probe_timeout: float = 3.5
     probe_edges: bool = True
     merge_mirror: bool = True
+    preferred_countries: tuple[str, ...] = ()
+    fallback_countries: tuple[str, ...] = ()
 
     @classmethod
     def load(cls) -> "Config":
@@ -429,6 +431,8 @@ class Config:
             edge_probe_timeout=_env_float("EDGE_PROBE_TIMEOUT", 3.5, minimum=0.5),
             probe_edges=_env_bool("PROBE_EDGES", True),
             merge_mirror=_env_bool("MERGE_MIRROR", True),
+            preferred_countries=tuple(c.strip().upper() for c in os.environ.get("PREFERRED_COUNTRIES","").split(",") if c.strip()),
+            fallback_countries=tuple(c.strip().upper() for c in os.environ.get("FALLBACK_COUNTRIES","").split(",") if c.strip()),
         )
 
 
@@ -733,12 +737,15 @@ def dedupe_nodes(nodes: Iterable[Node]) -> list[Node]:
     return unique
 
 
-def prioritize(nodes: list[Node]) -> list[Node]:
-    """按 Ping 升序、Score 降序预排序，让抽样先测质量更好的节点。"""
-    return sorted(
-        nodes,
-        key=lambda n: (n.ping is None, n.ping or 0, -(n.score or 0), n.host),
-    )
+def prioritize(nodes: list[Node], preferred: tuple[str, ...] = (), fallback: tuple[str, ...] = ()) -> list[Node]:
+    def rank(n: Node) -> int:
+        code = (n.country_code or "").upper()
+        if code in preferred:
+            return 0
+        if code in fallback:
+            return 1
+        return 2
+    return sorted(nodes, key=lambda n: (rank(n), n.ping is None, n.ping or 0, -(n.score or 0), n.host))
 
 
 # ---------------------------------------------------------------------------
@@ -1191,6 +1198,17 @@ def build_nodes_text(data: dict[str, Any], edge_hosts: list[str], cfg: Config) -
         data["countries"].items(),
         key=lambda kv: (-int(kv[1].get("count") or 0), str(kv[1].get("code") or kv[0])),
     )
+    if cfg.preferred_countries:
+        def _has_residential(code: str) -> bool:
+            group = data["countries"].get(code) or {}
+            return any(n.get("residential") == "residential" for n in group.get("nodes", []))
+        if any(_has_residential(c) for c in cfg.preferred_countries):
+            keep = set(cfg.preferred_countries)
+        elif cfg.fallback_countries:
+            keep = set(cfg.fallback_countries)
+        else:
+            keep = set(cfg.preferred_countries)
+        ordered = [(code, group) for code, group in ordered if code.upper() in keep]
     for code, group in ordered:
         name = COUNTRY_ZH.get(code) or group.get("name") or code
         nodes = sorted(
@@ -1357,7 +1375,7 @@ def main() -> None:
     if sstp_count == 0:
         die("VPN GATE", f"从 {raw_count} 个原始节点中没有解析出任何 SSTP(TCP) 节点")
 
-    unique_nodes = prioritize(dedupe_nodes(sstp_nodes))
+    unique_nodes = prioritize(dedupe_nodes(sstp_nodes), cfg.preferred_countries, cfg.fallback_countries)
     total_unique = len(unique_nodes)
     if cfg.max_check_nodes > 0 and total_unique > cfg.max_check_nodes:
         unique_nodes = unique_nodes[: cfg.max_check_nodes]
