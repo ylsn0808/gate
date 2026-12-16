@@ -67,7 +67,7 @@ jobs:
           CHECK_RETRIES: '1'
           EDGE_PER_NODE: '3'
           MIN_SUCCESS_RATIO: '0'
-MAX_DATACENTER_PER_COUNTRY: "0"
+          MAX_DATACENTER_PER_COUNTRY: "0"
           PREFERRED_COUNTRIES: "US"
           FALLBACK_COUNTRIES: "JP,KR"
         run: python vpngate.py
